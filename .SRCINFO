@@ -1,5 +1,5 @@
-pkgbase = linux
-	pkgdesc = Linux
+pkgbase = linux-omnisec
+	pkgdesc = OmniSec pentesting/ethical-hacking
 	pkgver = 7.0.5.arch1
 	pkgrel = 1
 	url = https://github.com/archlinux/linux
@@ -47,14 +47,16 @@ pkgbase = linux
 	b2sums = d2c2b71ca0e7ee471007df333cb0d04e99ae3130175ca16af1c10c3b208fbaa303e06b1dbd398c483ec1e7953761c04cc52c542f46e4f187367b8c5bd79b0005
 	b2sums = SKIP
 	source_x86_64 = config.x86_64
+	source_x86_64 = omnisec.config
 	b2sums_x86_64 = 74d7d779f0762352fc681258feda68f725032c1ab5cf436f7ea6be699d60404d2fb7a985d22d95a45b2acf77eef08b3aa8d23088ffec0db4dd7a7661a29cf3bc
+	b2sums_x86_64 = 9e2e385de94253416db2986ef12872da1a9921d42fb3a6c39f886eff1210b5761663a4724e3730fbd917a53e500172ad0973c106c33b61d694b3f344768c97ee
 
-pkgname = linux
-	pkgdesc = The Linux kernel and modules
+pkgname = linux-omnisec
+	pkgdesc = The OmniSec pentesting/ethical-hacking kernel and modules
 	depends = coreutils
 	depends = initramfs
 	depends = kmod
-	optdepends = linux-headers: headers and scripts for building modules
+	optdepends = linux-omnisec-headers: headers and scripts for building modules
 	optdepends = linux-firmware: firmware images needed for some devices
 	optdepends = scx-scheds: to use sched-ext schedulers
 	optdepends = wireless-regdb: to set the correct wireless channels of your country
@@ -65,8 +67,8 @@ pkgname = linux
 	replaces = virtualbox-guest-modules-arch
 	replaces = wireguard-arch
 
-pkgname = linux-headers
-	pkgdesc = Headers and scripts for building modules for the Linux kernel
+pkgname = linux-omnisec-headers
+	pkgdesc = Headers and scripts for building modules for the OmniSec pentesting/ethical-hacking kernel
 	depends = binutils
 	depends = glibc
 	depends = libelf
@@ -78,5 +80,5 @@ pkgname = linux-headers
 	depends = zstd
 	provides = LINUX-HEADERS
 
-pkgname = linux-docs
-	pkgdesc = Documentation for the Linux kernel
+pkgname = linux-omnisec-docs
+	pkgdesc = Documentation for the OmniSec pentesting/ethical-hacking kernel

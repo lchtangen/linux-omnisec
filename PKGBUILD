@@ -1,9 +1,9 @@
 # Maintainer: Jan Alexander Steffens (heftig) <heftig@archlinux.org>
 
-pkgbase=linux
+pkgbase=linux-omnisec
 pkgver=7.0.5.arch1
 pkgrel=1
-pkgdesc='Linux'
+pkgdesc='OmniSec pentesting/ethical-hacking'
 url='https://github.com/archlinux/linux'
 arch=(
   x86_64
@@ -47,7 +47,10 @@ source=(
   https://cdn.kernel.org/pub/linux/kernel/v${pkgver%%.*}.x/${_srcname}.tar.{xz,sign}
   $url/releases/download/$_srctag/linux-$_srctag.patch.zst{,.sig}
 )
-source_x86_64=(config.x86_64)
+source_x86_64=(
+  config.x86_64
+  omnisec.config
+)
 validpgpkeys=(
   ABAF11C65A2970B130ABE3C479BE3E4300411886  # Linus Torvalds
   647F28654894E3BD457199BE38DBBDC86092693E  # Greg Kroah-Hartman
@@ -57,20 +60,22 @@ b2sums=('10b9e0c47da78d605d1ff45054e0693045bcbfe9ab1437ababe9b58383a193c89d5a36f
         'SKIP'
         'd2c2b71ca0e7ee471007df333cb0d04e99ae3130175ca16af1c10c3b208fbaa303e06b1dbd398c483ec1e7953761c04cc52c542f46e4f187367b8c5bd79b0005'
         'SKIP')
-b2sums_x86_64=('74d7d779f0762352fc681258feda68f725032c1ab5cf436f7ea6be699d60404d2fb7a985d22d95a45b2acf77eef08b3aa8d23088ffec0db4dd7a7661a29cf3bc')
-
-# https://www.kernel.org/pub/linux/kernel/v6.x/sha256sums.asc
+b2sums_x86_64=('74d7d779f0762352fc681258feda68f725032c1ab5cf436f7ea6be699d60404d2fb7a985d22d95a45b2acf77eef08b3aa8d23088ffec0db4dd7a7661a29cf3bc'
+               '9e2e385de94253416db2986ef12872da1a9921d42fb3a6c39f886eff1210b5761663a4724e3730fbd917a53e500172ad0973c106c33b61d694b3f344768c97ee')
 sha256sums=('965fb0a1c1675399fc60c6063b227c0523041b5f9a662b66462f1212c438ac3c'
             'SKIP'
             '01833ca865ce6c3a59c40eac570b3fb791b41c233205e1eb460a91aa6fef85f4'
             'SKIP')
 
-export KBUILD_BUILD_HOST=archlinux
-export KBUILD_BUILD_USER=$pkgbase
+export KBUILD_BUILD_HOST=omnisec
+export KBUILD_BUILD_USER=omnisec
 export KBUILD_BUILD_TIMESTAMP="$(date -Ru${SOURCE_DATE_EPOCH:+d @$SOURCE_DATE_EPOCH})"
 
 prepare() {
-  cd $_srcname
+  export PATH="/usr/lib/ccache:/usr/lib64/ccache:$PATH"
+  export CCACHE_DIR=$HOME/.cache/ccache
+  export CCACHE_SLOPPINESS=random_seed,locale,time_macros
+  cd "$srcdir/$_srcname"
 
   echo "Setting version..."
   echo "-$pkgrel" > localversion.10-pkgrel
@@ -87,19 +92,28 @@ prepare() {
   done
 
   echo "Setting config..."
-  cp ../config.$CARCH .config
-  make olddefconfig
-  diff -u ../config.$CARCH .config || :
+  cp ../config.x86_64 .config
+  make LLVM=1 LLVM_IAS=1 -j$(nproc) olddefconfig
 
-  make -s kernelrelease > version
+  echo "Applying OmniSec pentesting config fragment..."
+  scripts/kconfig/merge_config.sh -m -O . ../omnisec.config
+  make LLVM=1 LLVM_IAS=1 -j$(nproc) olddefconfig
+  diff -u ../config.x86_64 .config || :
+
+  make LLVM=1 LLVM_IAS=1 -s kernelrelease > version
   echo "Prepared $pkgbase version $(<version)"
 }
 
 build() {
-  cd $_srcname
-  make all
-  make -C tools/bpf/bpftool vmlinux.h feature-clang-bpf-co-re=1
-  make htmldocs SPHINXOPTS=-QT
+  export PATH="/usr/lib/ccache:/usr/lib64/ccache:$PATH"
+  export CCACHE_DIR=$HOME/.cache/ccache
+  export CCACHE_SLOPPINESS=random_seed,locale,time_macros
+  export KCFLAGS="-march=native -mtune=native"
+  export KCPPFLAGS="-march=native -mtune=native"
+
+  cd "$srcdir/$_srcname"
+  make LLVM=1 LLVM_IAS=1 -j$(nproc) all
+  make LLVM=1 -j$(nproc) -C tools/bpf/bpftool feature-clang-bpf-co-re=1 2>/dev/null || true
 }
 
 _package() {
@@ -126,23 +140,18 @@ _package() {
     wireguard-arch
   )
 
-  cd $_srcname
+  cd "$srcdir/$_srcname"
   local modulesdir="$pkgdir/usr/lib/modules/$(<version)"
 
   echo "Installing boot image..."
-  # systemd expects to find the kernel here to allow hibernation
-  # https://github.com/systemd/systemd/commit/edda44605f06a41fb86b7ab8128dcf99161d2344
-  install -Dm644 "$(make -s image_name)" "$modulesdir/vmlinuz"
+  install -Dm644 "$(make LLVM=1 -s image_name)" "$modulesdir/vmlinuz"
 
-  # Used by mkinitcpio to name the kernel
   echo "$pkgbase" | install -Dm644 /dev/stdin "$modulesdir/pkgbase"
 
   echo "Installing modules..."
-  ZSTD_CLEVEL=19 make INSTALL_MOD_PATH="$pkgdir/usr" INSTALL_MOD_STRIP=1 \
-    DEPMOD=/doesnt/exist modules_install  # Suppress depmod
+  ZSTD_CLEVEL=19 make LLVM=1 INSTALL_MOD_PATH="$pkgdir/usr" INSTALL_MOD_STRIP=1     DEPMOD=/doesnt/exist modules_install
 
-  # remove build link
-  rm "$modulesdir"/build
+  rm -f "$modulesdir"/build
 }
 
 _package-headers() {
@@ -160,7 +169,7 @@ _package-headers() {
   )
   provides=(LINUX-HEADERS)
 
-  cd $_srcname
+  cd "$srcdir/$_srcname"
   local builddir="$pkgdir/usr/lib/modules/$(<version)/build"
 
   local karch
@@ -169,9 +178,9 @@ _package-headers() {
     *) echo "Unknown CARCH $CARCH"; exit 1 ;;
   esac
 
-  echo "Installing build files..."
-  install -Dt "$builddir" -m644 .config Makefile Module.symvers System.map \
-    localversion.* version vmlinux tools/bpf/bpftool/vmlinux.h
+  cd "$srcdir/$_srcname"
+  [[ -f vmlinux.symvers ]] && install -Dt "$builddir" -m644 vmlinux.symvers
+  install -Dt "$builddir" -m644 .config Makefile Module.symvers System.map     localversion.* version vmlinux
   install -Dt "$builddir/kernel" -m644 kernel/Makefile
   install -Dt "$builddir/arch/$karch" -m644 arch/$karch/Makefile
   cp -t "$builddir" -a scripts
@@ -193,15 +202,10 @@ _package-headers() {
   install -Dt "$builddir/drivers/md" -m644 drivers/md/*.h
   install -Dt "$builddir/net/mac80211" -m644 net/mac80211/*.h
 
-  # https://bugs.archlinux.org/task/13146
   install -Dt "$builddir/drivers/media/i2c" -m644 drivers/media/i2c/msp3400-driver.h
-
-  # https://bugs.archlinux.org/task/20402
   install -Dt "$builddir/drivers/media/usb/dvb-usb" -m644 drivers/media/usb/dvb-usb/*.h
   install -Dt "$builddir/drivers/media/dvb-frontends" -m644 drivers/media/dvb-frontends/*.h
   install -Dt "$builddir/drivers/media/tuners" -m644 drivers/media/tuners/*.h
-
-  # https://bugs.archlinux.org/task/71392
   install -Dt "$builddir/drivers/iio/common/hid-sensors" -m644 drivers/iio/common/hid-sensors/*.h
 
   echo "Installing KConfig files..."
@@ -214,8 +218,7 @@ _package-headers() {
   fi
 
   echo "Installing unstripped VDSO..."
-  make INSTALL_MOD_PATH="$pkgdir/usr" vdso_install \
-    link=  # Suppress build-id symlinks
+  make LLVM=1 INSTALL_MOD_PATH="$pkgdir/usr" vdso_install     link=  # Suppress build-id symlinks
 
   echo "Removing unneeded architectures..."
   local arch
@@ -238,14 +241,10 @@ _package-headers() {
   local file
   while read -rd '' file; do
     case "$(file -Sib "$file")" in
-      application/x-sharedlib\;*)      # Libraries (.so)
-        strip -v $STRIP_SHARED "$file" ;;
-      application/x-archive\;*)        # Libraries (.a)
-        strip -v $STRIP_STATIC "$file" ;;
-      application/x-executable\;*)     # Binaries
-        strip -v $STRIP_BINARIES "$file" ;;
-      application/x-pie-executable\;*) # Relocatable binaries
-        strip -v $STRIP_SHARED "$file" ;;
+      application/x-sharedlib\;*)      strip -v $STRIP_SHARED "$file" ;;
+      application/x-archive\;*)        strip -v $STRIP_STATIC "$file" ;;
+      application/x-executable\;*)     strip -v $STRIP_BINARIES "$file" ;;
+      application/x-pie-executable\;*) strip -v $STRIP_SHARED "$file" ;;
     esac
   done < <(find "$builddir" -type f -perm -u+x ! -name vmlinux -print0)
 
@@ -260,7 +259,7 @@ _package-headers() {
 _package-docs() {
   pkgdesc="Documentation for the $pkgdesc kernel"
 
-  cd $_srcname
+  cd "$srcdir/$_srcname"
   local builddir="$pkgdir/usr/lib/modules/$(<version)/build"
 
   echo "Installing documentation..."
